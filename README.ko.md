@@ -1,69 +1,97 @@
-[English](README.md) | [한국어](README.ko.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
+[English](README.md) | 한국어 | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-# FEARLESS DESK v4
+# FEARLESS DESK
 
-**프로 리그 오브 레전드 Bo5 하드 피어리스 드래프트 솔버, 공식 GRID Series State JSON·Oracle's Elixir 스카우팅 엔진, 진영 선택 어드바이저, 상대 2페이즈 밴 예측기 & 에디토리얼 스테이지 워룸**
+**리그 오브 레전드 프로 Bo5 하드 피어리스 드래프트 솔버 & 매크로 스카우팅 워크벤치**  
+**Cloud9 × JetBrains: Sky's The Limit Hackathon** (*LoL 매크로 스카우팅 & 드래프트 관리* + *Best AI-Powered Workflow Story*) 출품작입니다.
 
-**Cloud9 × JetBrains: Sky's The Limit Hackathon** 출품작 (*카테고리: LoL 매크로 스카우팅 & 드래프트 관리* + *보너스 트랙: Best AI-Powered Workflow Story*).
-
----
-
-## 왜 FEARLESS DESK인가?
-
-현대 프로 대회 **Bo5 하드 피어리스 드래프트**에서는 양 팀이 이전 세트에 픽한 모든 챔피언이 남은 시리즈에서 전역 봉인됩니다(5세트 기준 최대 **40개 챔피언 잠금**). 30초 스테이지 타이머 아래에서 포지션별 챔피언 풀 소진, 3포지션 플렉스 판별, 4~5세트 대비 지금 픽 소모 기회비용(Spend vs Hold), 소표본 승률 왜곡(Wilson 하한), 딜 비중 편중, 상대 매크로 성향을 수동 스프레드시트로 동시 추적하는 것은 불가능에 가깝습니다.
-
-**FEARLESS DESK v4**는 임시 코칭 스프레드시트를 외부 의존성 없는 Python 3.12 결정론적 분석 엔진과 스위스 브로드시트형 웹 지휘 데스크(**ROOFLINE ATELIER — 스킨 02 `EDITORIAL MONOLITH`**)로 대체합니다.
+> 외부 런타임 패키지 의존성 0개(순수 Python 3.12 표준 라이브러리). **실제 2026년 프로 경기 `10,002`게임**(`160`개 챔피언, `24`개 티어1 로스터, `216`개 실증 카운터, `180`개 실증 시너지)과 실시간 **GRID Esports GraphQL** 클라이언트를 결합했습니다.
 
 ---
 
 ## 핵심 기능
 
-1. **공식 20스텝 프로 드래프트 상태 머신 (1~5세트)**
-   - 대회 공식 순서(`1페이즈 밴 6` → `1페이즈 픽 6` → `2페이즈 밴 4` → `2페이즈 픽 4`)를 강제하며 즉시 실행 취소(`Ctrl+Z`), 진영 스왑, 초기화, 30초 스테이지 클락, 세트 승패 기록 및 잠금을 지원합니다.
-   - **하드 피어리스**(전역 잠금), **소프트 피어리스**(자팀 잠금), **스탠다드 드래프트** 모드를 지원합니다.
-2. **정밀 이분 매칭 포지션 솔버 (`5! = 120` 순열) & 실시간 보드 엣지 근거**
-   - 다포지션 스왑 챔피언(`Rumble`, `Poppy`, `Aurora`, `Maokai`, `Gragas`, `Smolder` 등)을 선수 숙련도 티어 기준으로 최적 `TOP / JGL / MID / BOT / SUP` 배치로 자동 해석합니다.
-   - 드래프트 룸 내부에 **실시간 카운터·시너지 엣지(`COUNTER` / `SYNERGY`)**를 즉시 표시해 승률 변동의 수학적 근거를 투명하게 제공합니다.
-3. **2-Ply Expectimax 추천기 + Bo5 Hold-Risk 경제학 + 턴별 승률 변동 SVG**
-   - 매 턴 상위 5개 픽·밴(`1`–`5` 단축키)을 팩터 분해(`winprob_delta`, `matchup_ev`, `synergy_ev`, `flex_value`, `pinch_value`, `lookahead_adj`)와 함께 추천하며, 4~5세트 잔여 주력 풀 소모 리스크를 **Hold-Risk 태그**(`BURN · 0S`, `WATCH · 1S`, `SAFE · 2+S`)로 경고합니다.
-   - 선픽 편향을 수학적으로 보정한 **턴별 승률 변동 인라인 Tufte SVG**와 각 턴 노드 호버 스크러빙을 제공합니다.
-4. **공식 GRID Series State JSON + Oracle's Elixir 2025/2026 CSV + 스크림 CSV 네이티브 파서**
-   - 공식 **GRID Esports GraphQL `seriesState` JSON**(`games[].draftActions`, `teams[].objectives`, `players[].character`)을 직접 파싱해 시즌 기본 선수 풀과 병합하고, **완료된 Bo5 세트를 피어리스 잠금 볼트에 즉시 하이드레이션**(예: Game 1~2 반영 → 20챔피언 잠긴 상태로 Game 3 바로 진입)합니다.
-   - **Oracle's Elixir** 다중 행 경기 CSV(`gameid,participantid,void_grubs,golddiffat15,ban1..ban5`)와 코치 스크림 CSV를 자동 감지하며 **Wilson 90% 신뢰하한**으로 숙련도를 보정합니다.
-5. **Bo5 진영 선택 어드바이저, 상대 2페이즈 밴 예측기, 챔피언 풀 소진표 & 공유 링크**
-   - **차기 세트 진영 선택 어드바이저**: 잔여 S-티어 챔피언 수(`tier >= 0.91`), 상대 얕은 포지션 풀, 경험적 베이즈 보정 진영 승률을 종합해 2~5세트 **BLUE B1** 대 **RED R5** 최적 진영을 권고합니다.
-   - **상대 2페이즈 타겟 밴 예측기**: 2페이즈 밴 진입 전 우리 미배정 롤을 노릴 상대 최상위 3개 밴 위협을 사전 경고합니다.
-   - 5인 로스터 `STAGE / SCRIM / EMERGENCY` 풀, 피어리스 트리 분기, 1클릭 **Bo5 시리즈 공유 링크(`#state=...`)**, 인쇄용 코치 바인더(`/api/export/brief`), OKLCH **Archival Paper / Stage Dark** 전환, **`⌘K` / `Ctrl+K`** 커맨드 팔레트를 내장했습니다.
+- **실증 2026 프로 데이터 코퍼스 (`fearless_draft/pro_2026.json`)**:
+  - `scripts/build_pro_dataset.py`로 실제 2026년 프로 경기 `10,002`건(`20,004` 팀 행, `100,020` 선수 행)을 집계해 컴파일했습니다.
+  - **`160`개 프로 챔피언**(실측 픽/밴 존재감, 승률, 멀티 포지션 플렉스 분포)과 LCS(`Cloud9`, `FlyQuest`, `Team Liquid`, `LYON`, `Sentinels`, `Shopify Rebellion`), LCK(`T1`, `Gen.G`, `Hanwha Life Esports`, `Dplus Kia`, `KT Rolster`, `BNK FEARX`), LEC(`G2 Esports`, `Karmine Corp`, `Movistar KOI`, `Fnatic`, `GiantX`), LPL(`Bilibili Gaming`, `JD Gaming`, `Top Esports`, `Anyone's Legend`, `Invictus Gaming`, `Weibo Gaming`, `Team WE`) **`24`개 티어1 팀**을 내장합니다.
+  - 실전 표본이 확보된 **`216`개 방향성 라인 카운터**(`n >= 18`)와 **`180`개 팀원 시너지**(`n >= 24`)를 보드 위 라이브 엣지(`n` 표기)로 즉시 표시합니다.
+- **공식 20스텝 토너먼트 드래프트 상태 머신 (`BB1`–`R5`)**:
+  - **Hard Fearless**(5세트 진입 시 최대 40개 챔피언 글로벌 잠금), **Soft Fearless**, **Standard** 규칙과 진영 교체, 실행 취소(`Ctrl+Z`), 세트 확정, 30초 무대 타이머를 지원합니다.
+- **정확한 `5! = 120` 이분 매칭 포지션 솔버 & 2-Ply Expectimax**:
+  - 120가지 순열을 전수 탐색해 다중 플렉스 조합의 최적 `TOP / JGL / MID / BOT / SUP` 배치를 실시간 확정합니다.
+  - 매 턴 상위 5개 추천과 항목별 분해치(`winprob_delta`, `matchup_ev`, `synergy_ev`, `flex_value`, `pinch_value`, `lookahead_adj`), 그리고 **Bo5 자원 보존 위험 태그**(`BURN · 0S`, `WATCH · 1S`, `SAFE`)를 제공합니다.
+- **보정된 승률 스윙 곡선 & 2페이즈 타겟 밴 예측기**:
+  - 부분 드래프트 점수를 중립 프로 메타 기준선(`0.72 × n/5`)으로 정규화해 선픽 턴(`B1` / `R1-R2`)에서 비현실적인 급등 왜곡이 발생하지 않도록 교정했습니다.
+  - 호버 가능한 Tufte SVG 스윙 차트와 상대의 **2페이즈 타겟 밴 상위 3개 예측기**를 함께 제공합니다.
+- **챔피언 풀 소진 현황, Empirical-Bayes 진영 어드바이저 & Fearless Tree**:
+  - 단측 **90% Wilson 하한(`z = 1.645`)**으로 소표본 거품을 제거해 `STAGE` / `SCRIM` / `EMERGENCY` 숙련도 티어를 구분합니다.
+  - 표본 크기 감쇠(`damp = min(1.0, n_games / 10.0)`)가 적용된 차기 세트 **블루 B1 vs 레드 R5 진영 선택 어드바이저**를 제공합니다.
+  - **What-If 분기 저장(Fearless Tree)**, **원클릭 공유 링크**(`#state=...`), `⌘K` 커맨드 팔레트, 라이트(Archival Paper)/다크(Stage Dark) 모드, **인쇄용 코치 바인더**(`/api/export/brief`)를 지원합니다.
+- **실시간 GRID GraphQL, 실제 2026 Bo5 하이드레이션 & Oracle's Elixir CSV**:
+  - `https://api-op.grid.gg/live-data-feed/series-state/graphql` 실시간 조회(`POST /api/grid_live`, 요청 헤더 전용 `x-api-key`, 미저장)를 지원합니다.
+  - 실제 **`2026-05-23` LCS 플레이오프 Bo5(`Cloud9 vs FlyQuest`)** 1~2세트 GRID 페이로드를 기본 탑재해 클릭 한 번으로 20개 챔피언이 잠긴 3세트 상태로 진입할 수 있습니다.
+  - 다중 행 **Oracle's Elixir 2026 CSV** 및 코치 스크림 CSV 포맷을 자동 감지·파싱합니다.
 
 ---
 
-## 빠른 실행 (CLI 또는 JetBrains PyCharm Pro)
+## 프로젝트 구조
+
+```text
+cloud9-fearless-draft/
+├── fearless_draft/
+│   ├── data.py              # 2026 실증 데이터 로더 및 팀/챔피언 정규화
+│   ├── pro_2026.json        # 10,002경기 기반 2026 프로 데이터 (160챔프, 24팀, 396엣지)
+│   ├── engine.py            # 20스텝 Bo5 상태 머신, 5! 솔버, Expectimax, 진영 어드바이저
+│   ├── ingest.py            # 실시간 GRID GraphQL, GRID JSON, Oracle's Elixir·스크림 CSV 파서
+│   ├── brief.py             # 인쇄용 Markdown 코치 바인더 생성기
+│   ├── server.py            # 무의존성 ThreadingHTTPServer REST 및 정적 파일 서버
+│   └── static/              # 무빌드 HTML / CSS / JS 브로드시트 워크벤치
+├── scripts/build_pro_dataset.py
+├── tests/test_engine.py     # 단위·데이터 무결성·GRID 모의 전송·HTTP E2E 테스트 12종
+├── .idea/                   # PyCharm Pro 실행 구성 및 네이티브 HTTP Client (.http)
+├── .junie/guidelines.md     # JetBrains AI / Junie 아키텍처 계약서
+├── docs/AI_WORKFLOW_STORY.md
+├── Dockerfile
+├── render.yaml
+└── pyproject.toml
+```
+
+---
+
+## 빠른 실행
 
 ```bash
-# 1. 단위·GRID JSON·진영 어드바이저·밴 예측·HTTP 종단간 테스트 실행 (11/11 테스트)
+# 1. 12종 단위·실증 데이터·GRID GraphQL 모의 전송·HTTP E2E 테스트 실행
 python -m unittest discover -s tests -v
 
-# 2. 로컬 서버 실행 및 FEARLESS DESK 열기
+# 2. 웹 워크벤치 실행 (http://127.0.0.1:8787)
 python -m fearless_draft.server --host 127.0.0.1 --port 8787 --open
 ```
 
-### JetBrains 툴링 통합
+### Docker / 클라우드 배포
 
-**JetBrains PyCharm Pro / IntelliJ IDEA Ultimate**에서 바로 열 수 있습니다:
-- `.idea/runConfigurations/Run_FearlessDraft_Studio.xml` — 원클릭 서버 실행/디버그 구성
-- `.idea/runConfigurations/Run_Unit_Tests.xml` — 원클릭 단위 테스트 실행기
-- `.idea/httpRequests/fearless-desk-api.http` — PyCharm/IntelliJ 내 원클릭 실행용 JetBrains 네이티브 HTTP 클라이언트 컬렉션
-- `.junie/guidelines.md` — JetBrains AI / Junie 워크플로용 규칙 및 검증 명령
-- AI 협업 개발 기록은 [docs/AI_WORKFLOW_STORY.md](docs/AI_WORKFLOW_STORY.md) 참고.
+```bash
+docker build -t fearless-desk .
+docker run -p 8787:8787 -e PORT=8787 fearless-desk
+```
+
+포함된 [`render.yaml`](render.yaml) 블루프린트로 원클릭 배포할 수 있습니다(헬스체크: `GET /api/health`).
+
+---
+
+## JetBrains PyCharm Pro 연동
+
+- `.idea/runConfigurations/Run_Unit_Tests.xml` — PyCharm 내 `12/12` 테스트 즉시 실행.
+- `.idea/runConfigurations/Run_Fearless_Desk.xml` — `http://127.0.0.1:8787` 로컬 서버 실행.
+- `.idea/httpRequests/fearless-desk-api.http` — `/api/health`, `/api/bootstrap`, `/api/import_grid`, `/api/auto_step`, `/api/export/brief` 네이티브 HTTP Client 컬렉션.
+- `.junie/guidelines.md` 및 [`docs/AI_WORKFLOW_STORY.md`](docs/AI_WORKFLOW_STORY.md) — AI 워크플로우 스토리 트랙용 반복 엔지니어링 기록.
 
 ---
 
 ## 검증 결과
 
-Python 3.12 로컬 검증 (`python -m unittest discover -s tests -v`):
-- **`11/11` 테스트 통과 (경고 0건)**: 61챔피언 피해량 정규화, 3중 플렉스 이분 매칭, 하드 피어리스 잠금 및 분기 트리, 5세트 40챔피언 전체 시뮬레이션, Wilson 90% 보정, GRID Series State JSON 파싱 및 Game 3 20잠금 볼트 하이드레이션, 선픽 보정 승률 스윙 타임라인 및 활성 엣지, 진영 선택 어드바이저·2페이즈 밴 예측기·공유 스냅샷 복원, Oracle's Elixir CSV, 스크림 CSV + AD 편중 경고, HTTP API E2E 검증 완료.
-- **브라우저 시각 검수**: `1440×900` 및 `1280×900` 해상도에서 Archival Paper·Stage Dark 모드, GRID 볼트 하이드레이션, SVG 호버 스크러빙, `⌘K` 커맨드 팔레트, 3개 탭 모두 콘솔 오류 `0건`, 가로 오버플로 `0건` 확인.
+- `python -m unittest discover -s tests -v`: **`12/12` PASS** (2026 실증 데이터 무결성, Wilson 하한, `5!` 플렉스 매칭, 5세트 40개 잠금 시뮬레이션, Oracle's Elixir·스크림 CSV, 실제 `2026-05-23` C9 vs FLY GRID 하이드레이션, 실시간 GRID GraphQL 모의 테스트, 보정된 승률 타임라인, 진영 어드바이저, 2페이즈 타겟 밴 예측, HTTP E2E).
 
 ## 라이선스
 
-MIT License — [LICENSE](LICENSE) 참고.
+MIT License — [`LICENSE`](LICENSE) 참고. 제3자 저작권 게임 아트워크 자산은 포함하지 않습니다.

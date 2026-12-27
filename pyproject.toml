@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fearless-desk"
+version = "1.0.0"
+description = "Competitive League of Legends Bo5 Hard Fearless Draft solver and macro scouting workbench grounded in 10,002 real 2026 pro matches."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+fearless-desk = "fearless_draft.server:main"
+
+[tool.setuptools.packages.find]
+include = ["fearless_draft*"]
+
+[tool.setuptools.package-data]
+fearless_draft = ["pro_2026.json", "static/*"]

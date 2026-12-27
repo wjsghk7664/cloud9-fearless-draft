@@ -261,13 +261,15 @@ function renderActiveEdges() {
   const edges = STATE.analysis.active_edges || { counters: [], synergies: [] };
   const items = [];
   (edges.counters || []).forEach((c) => {
-    items.push(`<span class="edge-chip ${c.side.toLowerCase()}"><strong>COUNTER</strong> ${c.winner} &gt; ${c.loser} (+${(c.weight * 100).toFixed(1)}%)</span>`);
+    const stat = c.games > 0 ? ` · ${Math.round(c.empirical_wr * 100)}% WR (n=${c.games})` : "";
+    items.push(`<span class="edge-chip ${c.side.toLowerCase()}" title="2026 pro lane matchup${stat}"><strong>COUNTER</strong> ${c.winner} &gt; ${c.loser} (+${(c.weight * 100).toFixed(1)}%${c.games > 0 ? ` · n=${c.games}` : ""})</span>`);
   });
   (edges.synergies || []).forEach((s) => {
-    items.push(`<span class="edge-chip ${s.side.toLowerCase()}"><strong>SYNERGY</strong> ${s.a} + ${s.b} (+${(s.weight * 100).toFixed(1)}%)</span>`);
+    const stat = s.games > 0 ? ` · ${Math.round(s.empirical_wr * 100)}% WR (n=${s.games})` : "";
+    items.push(`<span class="edge-chip ${s.side.toLowerCase()}" title="2026 pro duo synergy${stat}"><strong>SYNERGY</strong> ${s.a} + ${s.b} (+${(s.weight * 100).toFixed(1)}%${s.games > 0 ? ` · n=${s.games}` : ""})</span>`);
   });
   if (!items.length) {
-    strip.innerHTML = `<span class="micro-lbl" style="color:var(--ink-3);">ACTIVE BOARD EDGES // Lock Phase-1 picks to reveal live directed counters &amp; comp synergies.</span>`;
+    strip.innerHTML = `<span class="micro-lbl" style="color:var(--ink-3);">ACTIVE BOARD EDGES // Lock Phase-1 picks to reveal live 2026 pro counters &amp; comp synergies.</span>`;
     return;
   }
   strip.innerHTML = `<span class="micro-lbl" style="margin-right:4px;">LIVE EDGES:</span>` + items.join("");
@@ -392,6 +394,12 @@ function renderChampionMatrix() {
     const isDisabled = used.has(c.id) || Boolean(lockGame) || STATE.is_game_draft_complete;
     if (lockGame) btn.classList.add("locked");
     btn.disabled = isDisabled;
+    const pro = c.pro_2026 || {};
+    const wrTxt = pro.picks ? `${(pro.winrate * 100).toFixed(1)}% WR` : `T${Math.round(c.tier * 100)}`;
+    const pbPct = pro.presence ? `${Math.round(pro.presence * 100)}% P/B` : `T${Math.round(c.tier * 100)}`;
+    if (pro.picks) {
+      btn.title = `${c.name} (${c.roles.join("/")}) — 2026 Pro: ${wrTxt} · ${(pro.presence * 100).toFixed(1)}% P/B (${pro.picks}P / ${pro.bans}B)`;
+    }
     btn.innerHTML = `
       <div class="c-tile-top">
         <span class="c-name">${c.name}</span>
@@ -399,7 +407,7 @@ function renderChampionMatrix() {
       </div>
       <div class="c-bot">
         <span>${c.roles.join("/")}</span>
-        ${lockGame ? `<span class="c-lock-badge">G${lockGame} LOCK</span>` : c.is_flex ? `<span class="c-flex">FLEX</span>` : `<span>T${Math.round(c.tier * 100)}</span>`}
+        ${lockGame ? `<span class="c-lock-badge">G${lockGame} LOCK</span>` : c.is_flex ? `<span class="c-flex">FLEX</span>` : `<span>${pbPct}</span>`}
       </div>
     `;
     btn.onclick = () => doAction(c.id);
@@ -665,6 +673,10 @@ async function init() {
   SAMPLE_SCRIM_CSV = boot.sample_csv;
   SAMPLE_GRID_JSON = boot.sample_grid_json || "";
   STATE = boot.state;
+  const dm = boot.dataset_meta || {};
+  if (dm.total_matches && $("datasetProvenance")) {
+    $("datasetProvenance").textContent = `${dm.season || 2026} PRO CORPUS · ${Number(dm.total_matches).toLocaleString()} MATCHES · ${dm.champion_count} CHAMPS · ${dm.team_count} TEAMS`;
+  }
   if (window.location.hash.startsWith("#state=")) {
     try {
       const b64 = window.location.hash.slice("#state=".length);
@@ -767,16 +779,43 @@ async function init() {
     renderAll();
   };
   $("btnLoadGrid").onclick = () => {
-    $("csvTeamName").value = "Cloud9 Kia";
+    $("csvTeamName").value = "Cloud9";
     $("csvInput").value = SAMPLE_GRID_JSON;
-    showToast("Loaded official GRID Series State 2-Game Bo5 JSON sample.", true);
+    showToast("Loaded authentic 2026-05-23 LCS Bo5 (Cloud9 vs FlyQuest) GRID JSON.", true);
+  };
+  $("btnPullGridLive").onclick = async () => {
+    const sid = ($("gridSeriesId").value || "").trim();
+    const key = ($("gridApiKey").value || "").trim();
+    if (!sid) {
+      showToast("Enter a GRID Series ID (e.g. 2629390) before fetching.", false);
+      return;
+    }
+    try {
+      $("csvStatus").textContent = `Querying GRID GraphQL seriesState(${sid})...`;
+      const res = await api("/api/grid_live", "POST", {
+        series_id: sid,
+        api_key: key,
+        team_name: $("csvTeamName").value || "Cloud9",
+        hydrate_vault: true,
+      });
+      TEAMS = res.teams;
+      STATE = res.state;
+      if (res.raw_json) $("csvInput").value = res.raw_json;
+      populateTeamSelects();
+      renderAll();
+      $("csvStatus").textContent = `Live GRID Series "${res.grid.series_id}" hydrated -> Game ${STATE.current_game} (${res.grid.locked_champion_count} Fearless locks).`;
+      showToast(`Pulled live GRID Series ${res.grid.series_id}.`, true);
+    } catch (err) {
+      $("csvStatus").textContent = `Live GRID Fetch Error: ${err.message}`;
+      showToast(`Live GRID Error: ${err.message}`, false);
+    }
   };
   $("btnImportGrid").onclick = async () => {
     try {
       const txt = $("csvInput").value.trim().startsWith("{") ? $("csvInput").value : SAMPLE_GRID_JSON;
       $("csvInput").value = txt;
       const res = await api("/api/import_grid", "POST", {
-        team_name: $("csvTeamName").value || "Cloud9 Kia",
+        team_name: $("csvTeamName").value || "Cloud9",
         json_text: txt,
         hydrate_vault: true,
       });
@@ -792,7 +831,7 @@ async function init() {
     }
   };
   $("btnLoadOE").onclick = () => {
-    $("csvTeamName").value = "Cloud9 Kia";
+    $("csvTeamName").value = "Cloud9";
     $("csvInput").value = SAMPLE_OE_CSV;
   };
   $("btnLoadScrim").onclick = () => {

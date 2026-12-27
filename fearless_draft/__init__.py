@@ -1,3 +1,3 @@
-"""FearlessDraft Studio — Pro League of Legends Macro Scouting & Bo5 Fearless Draft Engine."""
+"""Fearless Desk — Competitive League of Legends Bo5 Fearless Draft & Macro Scouting Engine."""
 
 __version__ = "1.0.0"

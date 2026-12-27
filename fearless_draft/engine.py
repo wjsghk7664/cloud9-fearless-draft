@@ -1,30 +1,32 @@
-"""Practitioner Bo5 Fearless Draft Engine: Oracle's Elixir ingestion, Wilson confidence,
-exact 5! bipartite role solver, stage callouts, Fearless Tree branching & 2-ply Expectimax.
-"""
+"""Core Bo5 Fearless Draft state machine, 5! bipartite role solver, and 2-ply Expectimax engine."""
 
 from __future__ import annotations
 
 import copy
-import csv
-import io
 import itertools
-import json
 import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
+from .brief import generate_coach_brief_markdown
 from .data import (
     CHAMPION_BY_ID,
     CHAMPIONS,
     COUNTER_EDGES,
+    DEFAULT_BLUE_TEAM_ID,
+    DEFAULT_RED_TEAM_ID,
     ROLES,
     SYNERGY_EDGES,
     TEAM_PROFILES,
-    normalize_champion_id,
+)
+from .ingest import (
+    fetch_live_grid_series,
+    import_grid_series_json,
+    import_scrim_csv,
+    wilson_lower_bound,
 )
 
-# Official 20-step competitive LoL tournament draft sequence with stage slot labels
-# Tuple: (side, action, phase, slot_code)
+# Official 20-step competitive LoL tournament draft sequence: (side, action, phase, slot)
 DRAFT_SEQUENCE: Tuple[Tuple[str, str, int, str], ...] = (
     ("BLUE", "BAN", 1, "BB1"),
     ("RED", "BAN", 1, "RB1"),
@@ -48,24 +50,16 @@ DRAFT_SEQUENCE: Tuple[Tuple[str, str, int, str], ...] = (
     ("RED", "PICK", 2, "R5"),
 )
 
-_COUNTER_MAP: Dict[Tuple[str, str], float] = {(w, l): v for w, l, v in COUNTER_EDGES}
+_COUNTER_MAP: Dict[Tuple[str, str], float] = {(w, l): v for w, l, v, _, _ in COUNTER_EDGES}
+_COUNTER_META: Dict[Tuple[str, str], Tuple[int, float]] = {(w, l): (n, wr) for w, l, _, n, wr in COUNTER_EDGES}
+
 _SYNERGY_MAP: Dict[Tuple[str, str], float] = {}
-for _a, _b, _v in SYNERGY_EDGES:
+_SYNERGY_META: Dict[Tuple[str, str], Tuple[int, float]] = {}
+for _a, _b, _v, _n, _wr in SYNERGY_EDGES:
     _SYNERGY_MAP[(_a, _b)] = _v
     _SYNERGY_MAP[(_b, _a)] = _v
-
-_OE_ROLE_MAP = {"top": "TOP", "jng": "JGL", "jgl": "JGL", "jungle": "JGL", "mid": "MID", "bot": "BOT", "adc": "BOT", "sup": "SUP", "support": "SUP"}
-
-
-def wilson_lower_bound(wins: int, games: int, z: float = 1.645) -> float:
-    """90% one-sided Wilson score lower bound so a 1-0 fluke never outranks a 12-3 staple."""
-    if games <= 0:
-        return 0.50
-    p = wins / games
-    denom = 1.0 + (z * z) / games
-    center = p + (z * z) / (2.0 * games)
-    margin = z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * games)) / games)
-    return round(max(0.0, min(1.0, (center - margin) / denom)), 4)
+    _SYNERGY_META[(_a, _b)] = (_n, _wr)
+    _SYNERGY_META[(_b, _a)] = (_n, _wr)
 
 
 @dataclass
@@ -117,8 +111,8 @@ class SavedBranch:
 @dataclass
 class SeriesState:
     mode: str = "hard_fearless"  # hard_fearless | soft_fearless | standard
-    blue_team_id: str = "cloud9"
-    red_team_id: str = "lta_rival"
+    blue_team_id: str = DEFAULT_BLUE_TEAM_ID
+    red_team_id: str = DEFAULT_RED_TEAM_ID
     current_game: int = 1
     completed_games: List[GameRecord] = field(default_factory=list)
     blue_bans: List[str] = field(default_factory=list)
@@ -146,7 +140,8 @@ class SeriesState:
         tid = self.blue_team_id if side == "BLUE" else self.red_team_id
         if tid in self.custom_teams:
             return self.custom_teams[tid]
-        return TEAM_PROFILES.get(tid, TEAM_PROFILES["cloud9"])
+        fallback = DEFAULT_BLUE_TEAM_ID if side == "BLUE" else DEFAULT_RED_TEAM_ID
+        return TEAM_PROFILES.get(tid, TEAM_PROFILES[fallback])
 
     def fearless_locked_for_side(self, side: str) -> Dict[str, int]:
         locked: Dict[str, int] = {}
@@ -175,7 +170,9 @@ class SeriesState:
             raise ValueError(f"Unknown champion_id: {champion_id}")
         side, action, _, _ = turn
         if champion_id in self.unavailable_for_current_game(side):
-            raise ValueError(f"Champion '{champion_id}' is unavailable (already picked, banned, or Fearless-locked).")
+            raise ValueError(
+                f"Champion '{champion_id}' is unavailable (already picked, banned, or Fearless-locked)."
+            )
         if side == "BLUE" and action == "BAN":
             self.blue_bans.append(champion_id)
         elif side == "RED" and action == "BAN":
@@ -283,6 +280,7 @@ class SeriesState:
 
 
 def solve_role_assignment(pick_ids: Sequence[str], team_profile: Optional[Dict] = None) -> Tuple[Dict[str, str], float]:
+    """Exact maximum-weight bipartite assignment over 5! = 120 role permutations."""
     n = len(pick_ids)
     if n == 0:
         return {}, 0.0
@@ -416,9 +414,9 @@ def compute_matchup_ev(blue_picks: Sequence[str], red_picks: Sequence[str]) -> f
 
 
 def _readiness_tier(score: float) -> str:
-    if score >= 0.90:
+    if score >= 0.925:
         return "STAGE"
-    if score >= 0.84:
+    if score >= 0.895:
         return "SCRIM"
     return "EMERGENCY"
 
@@ -439,7 +437,7 @@ def compute_pinch_alerts(state: SeriesState) -> Dict[str, List[Dict]]:
 
         for role in ROLES:
             role_champs = [c for c in CHAMPIONS if role in c.roles]
-            remaining_meta = [c for c in role_champs if c.id not in unavailable and c.tier >= 0.86]
+            remaining_meta = [c for c in role_champs if c.id not in unavailable and c.tier >= 0.85]
             comfort_pool = profile.get("comfort", {}).get(role, {})
             pool_entries = []
             stage_left = 0
@@ -470,7 +468,9 @@ def compute_pinch_alerts(state: SeriesState) -> Dict[str, List[Dict]]:
                     }
                 )
 
-            remaining_comfort_ids = [e["id"] for e in pool_entries if e["status"] == "AVAILABLE" and e["tier"] in ("STAGE", "SCRIM")]
+            remaining_comfort_ids = [
+                e["id"] for e in pool_entries if e["status"] == "AVAILABLE" and e["tier"] in ("STAGE", "SCRIM")
+            ]
             severity = "OK"
             if role not in filled_roles:
                 if stage_left == 0 or len(remaining_comfort_ids) <= 1:
@@ -495,7 +495,9 @@ def compute_pinch_alerts(state: SeriesState) -> Dict[str, List[Dict]]:
     return alerts
 
 
-def evaluate_board_blue_winprob(state: SeriesState, blue_picks: Sequence[str], red_picks: Sequence[str]) -> Tuple[float, Dict, Dict, float]:
+def evaluate_board_blue_winprob(
+    state: SeriesState, blue_picks: Sequence[str], red_picks: Sequence[str]
+) -> Tuple[float, Dict, Dict, float]:
     blue_profile = state.get_team_profile("BLUE")
     red_profile = state.get_team_profile("RED")
     b_comp = compute_comp_metrics(blue_picks, blue_profile)
@@ -506,8 +508,8 @@ def evaluate_board_blue_winprob(state: SeriesState, blue_picks: Sequence[str], r
     r_side_wr = red_profile.get("stats", {}).get("red_winrate", 0.48)
     side_prior = (b_side_wr - r_side_wr) * 0.28
 
-    # Pad partial draft turns against neutral pro-meta comp score (0.72) so staggered
-    # B1 / R1-R2 / B2-B3 pick order never creates artificial +35% pick-first swings.
+    # Center partial draft scores against neutral pro-meta baseline (0.72) scaled by pick count
+    # so staggered pick order (B1 / R1-R2) does not introduce artificial pick-first swings.
     neutral_comp = 0.72
     b_dev = (b_comp["comp_score"] - neutral_comp) * (len(blue_picks) / 5.0) if blue_picks else 0.0
     r_dev = (r_comp["comp_score"] - neutral_comp) * (len(red_picks) / 5.0) if red_picks else 0.0
@@ -566,27 +568,31 @@ def _candidate_immediate_score(
 
         total = wp_delta * 1.8 + champ.tier * 0.20 + comfort * 0.18 + flex_bonus + pinch_bonus + synergy_delta * 0.35
         reasons = []
-        if comfort >= 0.90:
+        if comfort >= 0.925:
             reasons.append(f"Stage-proven {assigned_role} ({int(comfort * 100)}%)")
         if matchup_delta > 0.03:
             reasons.append(f"Counters enemy core (+{matchup_delta:.2f} EV)")
         if synergy_delta > 0.05:
-            reasons.append(f"Comp synergy (+{synergy_delta:.2f})")
+            reasons.append(f"2026 pro synergy (+{synergy_delta:.2f})")
         if champ.is_flex and phase == 1:
             reasons.append(f"Masks {'/'.join(champ.roles)} flex")
         if pinch_roles:
             reasons.append(f"G{state.current_game} pinch vs {opp_side} {'/'.join(pinch_roles)}")
         if not reasons:
-            reasons.append(f"Meta-stable {assigned_role} ({champ.archetypes[0]})")
+            reasons.append(f"2026 meta {assigned_role} ({int(champ.pro_presence_2026 * 100)}% P/B)")
 
-        return round(total, 4), {
-            "winprob_delta": round(wp_delta, 4),
-            "matchup_ev": round(matchup_delta, 4),
-            "synergy_ev": round(synergy_delta, 4),
-            "flex_value": round(flex_bonus, 4),
-            "pinch_value": round(pinch_bonus, 4),
-            "comfort": round(comfort, 3),
-        }, " · ".join(reasons[:2])
+        return (
+            round(total, 4),
+            {
+                "winprob_delta": round(wp_delta, 4),
+                "matchup_ev": round(matchup_delta, 4),
+                "synergy_ev": round(synergy_delta, 4),
+                "flex_value": round(flex_bonus, 4),
+                "pinch_value": round(pinch_bonus, 4),
+                "comfort": round(comfort, 3),
+            },
+            " · ".join(reasons[:2]),
+        )
 
     opp_assigned, _ = solve_role_assignment(opp_picks, opp_profile)
     opp_filled = set(opp_assigned.keys())
@@ -608,27 +614,39 @@ def _candidate_immediate_score(
             pinch_roles.append(entry["role"])
 
     flex_threat = 0.04 * (len(open_roles_for_champ) - 1) if phase == 1 else 0.01
-    total = champ.tier * 0.30 + opp_comfort * 0.28 + counter_risk * 1.45 + opp_synergy_risk * 0.95 + pinch_value + prio_ban_bonus + flex_threat
+    total = (
+        champ.tier * 0.30
+        + opp_comfort * 0.28
+        + counter_risk * 1.45
+        + opp_synergy_risk * 0.95
+        + pinch_value
+        + prio_ban_bonus
+        + flex_threat
+    )
 
     reasons = []
     if counter_risk > 0.04:
         reasons.append(f"Blocks hard counter (-{counter_risk:.2f})")
     if pinch_roles:
         reasons.append(f"Pinches {opp_side} {'/'.join(pinch_roles)} pool")
-    if opp_comfort >= 0.92:
+    if opp_comfort >= 0.925:
         reasons.append(f"Denies signature ({int(opp_comfort * 100)}%)")
     if opp_synergy_risk > 0.06:
         reasons.append("Breaks enemy combo")
     if not reasons:
-        reasons.append(f"Removes S-tier {open_roles_for_champ[0]}")
+        reasons.append(f"Removes {int(champ.pro_presence_2026 * 100)}% P/B {open_roles_for_champ[0]}")
 
-    return round(total, 4), {
-        "threat_ev": round(champ.tier * 0.30 + opp_comfort * 0.28, 4),
-        "counter_risk": round(counter_risk, 4),
-        "synergy_denial": round(opp_synergy_risk, 4),
-        "pinch_value": round(pinch_value, 4),
-        "priority_ban": round(prio_ban_bonus, 4),
-    }, " · ".join(reasons[:2])
+    return (
+        round(total, 4),
+        {
+            "threat_ev": round(champ.tier * 0.30 + opp_comfort * 0.28, 4),
+            "counter_risk": round(counter_risk, 4),
+            "synergy_denial": round(opp_synergy_risk, 4),
+            "pinch_value": round(pinch_value, 4),
+            "priority_ban": round(prio_ban_bonus, 4),
+        },
+        " · ".join(reasons[:2]),
+    )
 
 
 def recommend_actions(state: SeriesState, top_k: int = 5) -> List[Dict]:
@@ -651,7 +669,7 @@ def recommend_actions(state: SeriesState, top_k: int = 5) -> List[Dict]:
 
     refined = []
     next_turn = DRAFT_SEQUENCE[state.step_index + 1] if state.step_index + 1 < len(DRAFT_SEQUENCE) else None
-    for base_score, cid, breakdown, reason in scored[:10]:
+    for base_score, cid, breakdown, reason in scored[:12]:
         lookahead_adj = 0.0
         if action == "PICK" and next_turn is not None and next_turn[0] != side and next_turn[1] == "PICK":
             opp_unavail = set(unavailable) | {cid}
@@ -690,7 +708,7 @@ def _compute_hold_risk(
     cid: str,
     pinch_alerts: Dict[str, List[Dict]],
 ) -> Dict:
-    """Bo5 Fearless Economy: quantify opportunity cost of spending a Stage-proven pick before Game 5."""
+    """Bo5 Fearless Economy: quantify opportunity cost of spending a Stage-proven pick early."""
     if action != "PICK" or state.mode == "standard" or state.current_game >= 5:
         return {"level": "NEUTRAL", "label": "G5 / BAN", "stage_left_after": 0}
 
@@ -713,12 +731,13 @@ def _compute_hold_risk(
 
 
 def compute_active_edges(blue_picks: Sequence[str], red_picks: Sequence[str]) -> Dict[str, List[Dict]]:
-    """Return every active directed Counter & Synergy edge currently live on the draft board."""
+    """Return active directed lane counters and teammate synergies present on the board."""
     counters: List[Dict] = []
     for bp in blue_picks:
         for rp in red_picks:
             w_b = _COUNTER_MAP.get((bp, rp), 0.0)
             if w_b > 0:
+                n_b, wr_b = _COUNTER_META.get((bp, rp), (0, 0.0))
                 counters.append(
                     {
                         "side": "BLUE",
@@ -727,10 +746,13 @@ def compute_active_edges(blue_picks: Sequence[str], red_picks: Sequence[str]) ->
                         "loser": CHAMPION_BY_ID[rp].name,
                         "loser_code": CHAMPION_BY_ID[rp].code,
                         "weight": round(w_b, 3),
+                        "games": n_b,
+                        "empirical_wr": wr_b,
                     }
                 )
             w_r = _COUNTER_MAP.get((rp, bp), 0.0)
             if w_r > 0:
+                n_r, wr_r = _COUNTER_META.get((rp, bp), (0, 0.0))
                 counters.append(
                     {
                         "side": "RED",
@@ -739,6 +761,8 @@ def compute_active_edges(blue_picks: Sequence[str], red_picks: Sequence[str]) ->
                         "loser": CHAMPION_BY_ID[bp].name,
                         "loser_code": CHAMPION_BY_ID[bp].code,
                         "weight": round(w_r, 3),
+                        "games": n_r,
+                        "empirical_wr": wr_r,
                     }
                 )
     counters.sort(key=lambda x: x["weight"], reverse=True)
@@ -749,27 +773,51 @@ def compute_active_edges(blue_picks: Sequence[str], red_picks: Sequence[str]) ->
             for j in range(i + 1, len(picks)):
                 w = _SYNERGY_MAP.get((picks[i], picks[j]), 0.0)
                 if w > 0:
+                    n_s, wr_s = _SYNERGY_META.get((picks[i], picks[j]), (0, 0.0))
                     synergies.append(
                         {
                             "side": side_label,
                             "a": CHAMPION_BY_ID[picks[i]].name,
                             "b": CHAMPION_BY_ID[picks[j]].name,
                             "weight": round(w, 3),
+                            "games": n_s,
+                            "empirical_wr": wr_s,
                         }
                     )
     synergies.sort(key=lambda x: x["weight"], reverse=True)
 
-    # Deep Fearless Games 3-5 often surface novel champion pairs outside top meta pairs:
-    # derive deterministic profile-based tactical edges when static pairs are sparse.
+    # Derive deterministic profile edges in deep Games 3-5 when off-meta pairs fall outside top empirical pairs.
     if not counters and blue_picks and red_picks:
         for bp in blue_picks:
             bc = CHAMPION_BY_ID[bp]
             for rp in red_picks:
                 rc = CHAMPION_BY_ID[rp]
                 if bc.poke >= 0.75 and rc.engage >= 0.78 and rc.frontline >= 0.70:
-                    counters.append({"side": "BLUE", "winner": bc.name, "winner_code": bc.code, "loser": rc.name, "loser_code": rc.code, "weight": 0.032})
+                    counters.append(
+                        {
+                            "side": "BLUE",
+                            "winner": bc.name,
+                            "winner_code": bc.code,
+                            "loser": rc.name,
+                            "loser_code": rc.code,
+                            "weight": 0.032,
+                            "games": 0,
+                            "empirical_wr": 0.0,
+                        }
+                    )
                 elif rc.engage >= 0.80 and bc.frontline <= 0.35 and bc.peel <= 0.45:
-                    counters.append({"side": "RED", "winner": rc.name, "winner_code": rc.code, "loser": bc.name, "loser_code": bc.code, "weight": 0.030})
+                    counters.append(
+                        {
+                            "side": "RED",
+                            "winner": rc.name,
+                            "winner_code": rc.code,
+                            "loser": bc.name,
+                            "loser_code": bc.code,
+                            "weight": 0.030,
+                            "games": 0,
+                            "empirical_wr": 0.0,
+                        }
+                    )
         counters = counters[:3]
 
     if not synergies:
@@ -779,17 +827,34 @@ def compute_active_edges(blue_picks: Sequence[str], red_picks: Sequence[str]) ->
                     ca, cb = CHAMPION_BY_ID[picks[i]], CHAMPION_BY_ID[picks[j]]
                     shared = set(ca.archetypes) & set(cb.archetypes)
                     if shared and (ca.engage + cb.engage >= 1.35 or ca.poke + cb.poke >= 1.25):
-                        synergies.append({"side": side_label, "a": ca.name, "b": cb.name, "weight": 0.035})
+                        synergies.append(
+                            {
+                                "side": side_label,
+                                "a": ca.name,
+                                "b": cb.name,
+                                "weight": 0.035,
+                                "games": 0,
+                                "empirical_wr": 0.0,
+                            }
+                        )
         synergies = synergies[:4]
 
     return {"counters": counters[:6], "synergies": synergies[:6]}
 
 
 def compute_wp_timeline(state: SeriesState) -> Dict:
-    """Reconstruct turn-by-turn Blue win probability trajectory and biggest draft inflection pick."""
+    """Reconstruct turn-by-turn Blue win probability trajectory and largest pick inflection."""
     b_wp0, _, _, _ = evaluate_board_blue_winprob(state, [], [])
     points: List[Dict] = [
-        {"step": 0, "slot": "START", "side": "NONE", "action": "OPEN", "champion_name": "Prior", "blue_wp": b_wp0, "delta_wp": 0.0}
+        {
+            "step": 0,
+            "slot": "START",
+            "side": "NONE",
+            "action": "OPEN",
+            "champion_name": "Prior",
+            "blue_wp": b_wp0,
+            "delta_wp": 0.0,
+        }
     ]
     bi_ban = ri_ban = bi_pick = ri_pick = 0
     b_picks: List[str] = []
@@ -836,20 +901,18 @@ def compute_wp_timeline(state: SeriesState) -> Dict:
 
 def compute_side_selection_advisor(state: SeriesState, pinch_alerts: Dict[str, List[Dict]]) -> Dict:
     """Bo5 Game N+1 Side Selection Advisor (BLUE B1 Power vs RED R5 Counter-Pick)."""
-    locked_global = set(state.fearless_locked_for_side("BLUE").keys()) | set(state.fearless_locked_for_side("RED").keys())
-    open_s_tier = [c for c in CHAMPIONS if c.id not in locked_global and c.tier >= 0.91]
+    locked_global = set(state.fearless_locked_for_side("BLUE").keys()) | set(
+        state.fearless_locked_for_side("RED").keys()
+    )
+    open_s_tier = [c for c in CHAMPIONS if c.id not in locked_global and c.tier >= 0.90]
     bp = state.get_team_profile("BLUE")
-    rp = state.get_team_profile("RED")
 
-    # Blue thrives when multiple S-tier OP picks remain open; Red R5 counter spikes in Games 3-5
-    # once global Fearless lockouts deplete S-tier picks and pinch opponent pools.
     b_wr = bp.get("stats", {}).get("blue_winrate", 0.52)
     r_wr = bp.get("stats", {}).get("red_winrate", 0.48)
     n_g = max(1, int(bp.get("stats", {}).get("games_sampled", 10)))
-    # Empirical-Bayes damping toward 52%/48% so a 2-game GRID series never claims a "+100% edge"
     damp = min(1.0, n_g / 10.0)
     blue_side_edge = round(((b_wr - r_wr) * damp + 0.04 * (1.0 - damp)) * 100.0, 1)
-    s_tier_score = (len(open_s_tier) - 10) * 1.4
+    s_tier_score = (len(open_s_tier) - 18) * 0.9
     deep_series_red_bonus = max(0, state.current_game - 2) * 3.8
     opp_shallow_roles = sum(1 for a in pinch_alerts["RED"] if a["remaining_stage_count"] <= 1)
     r5_counter_bonus = opp_shallow_roles * 2.5
@@ -861,12 +924,13 @@ def compute_side_selection_advisor(state: SeriesState, pinch_alerts: Dict[str, L
 
     if rec_side == "BLUE":
         rationale = (
-            f"{len(open_s_tier)} S-tier power picks remain unlocked for Game {next_g} — "
-            f"B1 first-pick control outweighs R5 counter-pick (damped Blue side edge {blue_side_edge:+.1f}% over {n_g}G)."
+            f"{len(open_s_tier)} S-tier picks remain unlocked for Game {next_g} — "
+            f"B1 first-pick control outweighs R5 counter-pick (damped Blue edge {blue_side_edge:+.1f}% over {n_g}G)."
         )
     else:
+        pool_word = "pool" if opp_shallow_roles == 1 else "pools"
         rationale = (
-            f"Only {len(open_s_tier)} S-tier picks remain in Game {next_g} with {opp_shallow_roles} shallow enemy pools — "
+            f"{len(open_s_tier)} S-tier picks remain in Game {next_g} with {opp_shallow_roles} shallow enemy {pool_word} — "
             f"Red R5 last-pick counter-pick + Phase-2 ban control maximizes Bo5 leverage."
         )
     return {
@@ -880,7 +944,7 @@ def compute_side_selection_advisor(state: SeriesState, pinch_alerts: Dict[str, L
 
 
 def predict_enemy_phase2_bans(state: SeriesState, pinch_alerts: Dict[str, List[Dict]], top_k: int = 3) -> List[Dict]:
-    """Predict the opponent's highest-EV Phase-2 target bans against our current open roles."""
+    """Predict opponent's highest-EV Phase-2 target bans against open roles."""
     turn = state.current_turn
     my_side = turn[0] if turn else "BLUE"
     opp_side = "RED" if my_side == "BLUE" else "BLUE"
@@ -916,7 +980,11 @@ def predict_enemy_phase2_bans(state: SeriesState, pinch_alerts: Dict[str, List[D
                         "target_role": role,
                         "player": entry["player"],
                         "probability_pct": pct,
-                        "reason": f"Pinches {my_side} {role} ({entry['remaining_stage_count']}S left)" if entry["severity"] != "OK" else f"Denies {entry['player']} {p['tier']} {role}",
+                        "reason": (
+                            f"Pinches {my_side} {role} ({entry['remaining_stage_count']}S left)"
+                            if entry["severity"] != "OK"
+                            else f"Denies {entry['player']} {p['tier']} {role}"
+                        ),
                     },
                 )
             )
@@ -934,7 +1002,7 @@ def predict_enemy_phase2_bans(state: SeriesState, pinch_alerts: Dict[str, List[D
 
 
 def build_stage_callout(state: SeriesState, pinch_alerts: Dict[str, List[Dict]], recs: List[Dict]) -> Dict:
-    """Generate the single crisp tactical callout an assistant coach shouts during a 30s timer."""
+    """Single tactical callout sized for a 30-second stage pick/ban timer."""
     turn = state.current_turn
     if turn is None:
         return {
@@ -956,7 +1024,10 @@ def build_stage_callout(state: SeriesState, pinch_alerts: Dict[str, List[Dict]],
         return {
             "severity": "PINCH",
             "tag": f"{slot} PHASE-2 PINCH",
-            "headline": f"{opp_side} {target['role']} ({target['player']}) is still open with only {st_cnt} Stage-proven {pick_word} left ({c_names}). Ban {top_rec['name'] if top_rec else ''} now to force off-comfort.",
+            "headline": (
+                f"{opp_side} {target['role']} ({target['player']}) is still open with only {st_cnt} Stage-proven "
+                f"{pick_word} left ({c_names}). Ban {top_rec['name'] if top_rec else ''} now to force off-comfort."
+            ),
         }
     if slot == "R5" and top_rec:
         return {
@@ -1006,436 +1077,26 @@ def analyze_draft(state: SeriesState) -> Dict:
     }
 
 
-def _parse_oracles_elixir_csv(rows: List[Dict[str, str]], target_team: Optional[str]) -> Dict:
-    """Native ingestion for official Oracle's Elixir 2025/2026 match CSV exports."""
-    team_names = sorted({(r.get("teamname") or "").strip() for r in rows if (r.get("teamname") or "").strip()})
-    if not team_names:
-        raise ValueError("Oracle's Elixir CSV has no 'teamname' values.")
-
-    chosen_team = target_team.strip() if target_team and target_team.strip() in team_names else team_names[0]
-    team_rows = [r for r in rows if (r.get("teamname") or "").strip() == chosen_team]
-    by_game: Dict[str, List[Dict[str, str]]] = {}
-    for r in team_rows:
-        gid = (r.get("gameid") or f"row_{len(by_game)}").strip()
-        by_game.setdefault(gid, []).append(r)
-
-    blue_g = blue_w = red_g = red_w = 0
-    grubs_hits = dragons = heralds = towers = 0
-    gd15_vals: List[float] = []
-    dur_vals: List[float] = []
-    role_counts: Dict[str, Dict[str, int]] = {r: {} for r in ROLES}
-    role_wins: Dict[str, Dict[str, int]] = {r: {} for r in ROLES}
-    roster: Dict[str, str] = {r: r for r in ROLES}
-    ban_counts: Dict[str, int] = {}
-
-    for gid, grows in by_game.items():
-        # Prefer participantid 100/200 or position=='team' for aggregate game stats
-        agg = next((r for r in grows if (r.get("position") or "").strip().lower() == "team"), grows[0])
-        side = (agg.get("side") or "Blue").strip().upper()
-        win = (agg.get("result") or "0").strip() in ("1", "W", "w", "true", "True")
-        if side.startswith("B"):
-            blue_g += 1
-            blue_w += int(win)
-        else:
-            red_g += 1
-            red_w += int(win)
-
-        try:
-            vg = float(agg.get("void_grubs") or 0)
-            ovg = float(agg.get("opp_void_grubs") or 0)
-            grubs_hits += int(vg > ovg or (vg >= 3 and ovg == 0))
-        except ValueError:
-            pass
-        dragons += int((agg.get("firstdragon") or "0").strip() in ("1", "true", "True"))
-        heralds += int((agg.get("firstherald") or "0").strip() in ("1", "true", "True"))
-        towers += int((agg.get("firsttower") or "0").strip() in ("1", "true", "True"))
-        if agg.get("golddiffat15"):
-            try:
-                gd15_vals.append(float(agg["golddiffat15"]))
-            except ValueError:
-                pass
-        if agg.get("gamelength"):
-            try:
-                gl = float(agg["gamelength"])
-                dur_vals.append(gl / 60.0 if gl > 120 else gl)
-            except ValueError:
-                pass
-
-        for bkey in ("ban1", "ban2", "ban3", "ban4", "ban5"):
-            cid = normalize_champion_id(agg.get(bkey) or "")
-            if cid:
-                ban_counts[cid] = ban_counts.get(cid, 0) + 1
-
-        for pr in grows:
-            pos = _OE_ROLE_MAP.get((pr.get("position") or "").strip().lower())
-            if not pos:
-                continue
-            pname = (pr.get("playername") or "").strip()
-            if pname:
-                roster[pos] = pname
-            cid = normalize_champion_id(pr.get("champion") or "")
-            if cid:
-                role_counts[pos][cid] = role_counts[pos].get(cid, 0) + 1
-                role_wins[pos][cid] = role_wins[pos].get(cid, 0) + int(win)
-
-    n = max(1, len(by_game))
-    comfort: Dict[str, Dict[str, float]] = {r: {} for r in ROLES}
-    for role in ROLES:
-        for cid, cnt in role_counts[role].items():
-            w = role_wins[role].get(cid, 0)
-            lb = wilson_lower_bound(w, cnt)
-            comfort[role][cid] = round(min(0.97, 0.78 + 0.16 * lb + 0.025 * min(cnt, 4)), 3)
-
-    top_bans = [cid for cid, _ in sorted(ban_counts.items(), key=lambda kv: kv[1], reverse=True)[:5]]
-    slug = "oe_" + "".join(ch for ch in chosen_team.lower() if ch.isalnum())[:20]
-    return {
-        "id": slug or "oe_imported",
-        "name": f"{chosen_team} (Oracle's Elixir)",
-        "tag": chosen_team[:3].upper(),
-        "region": "Oracle's Elixir CSV",
-        "playstyle": f"Ingested {n} Oracle's Elixir games · GD@15 {int(sum(gd15_vals)/len(gd15_vals)) if gd15_vals else 0:+d} · Grubs {int(round(grubs_hits/n*100))}%",
-        "roster": roster,
-        "stats": {
-            "games_sampled": n,
-            "blue_winrate": round(blue_w / blue_g, 3) if blue_g else 0.5,
-            "red_winrate": round(red_w / red_g, 3) if red_g else 0.5,
-            "first_grubs_rate": round(grubs_hits / n, 3),
-            "first_dragon_rate": round(dragons / n, 3),
-            "herald_rate": round(heralds / n, 3),
-            "first_tower_rate": round(towers / n, 3),
-            "gd15_avg": int(round(sum(gd15_vals) / len(gd15_vals))) if gd15_vals else 0,
-            "g12_winrate": round((blue_w + red_w) / n, 3),
-            "g35_winrate": round((blue_w + red_w) / n, 3),
-            "avg_duration_min": round(sum(dur_vals) / len(dur_vals), 1) if dur_vals else 32.0,
-        },
-        "priority_bans": top_bans,
-        "comfort": comfort,
-        "source_format": "oracles_elixir",
-        "available_teams": team_names,
-    }
-
-
-def import_scrim_csv(team_id: str, team_name: str, csv_text: str) -> Dict:
-    """Auto-detecting CSV importer supporting both Official Oracle's Elixir CSV and Coach Scrim CSV."""
-    reader = csv.DictReader(io.StringIO(csv_text.strip()))
-    fieldnames = {f.strip().lower() for f in (reader.fieldnames or [])}
-    rows = list(reader)
-    if not rows:
-        raise ValueError("CSV contains no data rows.")
-
-    if {"gameid", "position", "champion", "teamname"}.issubset(fieldnames):
-        return _parse_oracles_elixir_csv(rows, target_team=team_name)
-
-    blue_g = blue_w = red_g = red_w = 0
-    grubs = dragons = heralds = towers = 0
-    dur_total = 0.0
-    gd15_total = 0.0
-    role_counts: Dict[str, Dict[str, int]] = {r: {} for r in ROLES}
-    role_wins: Dict[str, Dict[str, int]] = {r: {} for r in ROLES}
-    ban_counts: Dict[str, int] = {}
-
-    for row in rows:
-        side = (row.get("side") or "BLUE").strip().upper()
-        win = (row.get("result") or "W").strip().upper().startswith("W")
-        if side.startswith("B"):
-            blue_g += 1
-            blue_w += int(win)
-        else:
-            red_g += 1
-            red_w += int(win)
-        grubs += int(str(row.get("first_grubs", "0")).strip().lower() in ("1", "true", "yes", "y"))
-        dragons += int(str(row.get("first_dragon", "0")).strip().lower() in ("1", "true", "yes", "y"))
-        heralds += int(str(row.get("herald", "0")).strip().lower() in ("1", "true", "yes", "y"))
-        towers += int(str(row.get("first_tower", "0")).strip().lower() in ("1", "true", "yes", "y"))
-        try:
-            dur_total += float(row.get("duration_min") or 31.0)
-        except ValueError:
-            dur_total += 31.0
-        try:
-            gd15_total += float(row.get("gd15") or (950 if win else -750))
-        except ValueError:
-            gd15_total += 0.0
-
-        for role in ROLES:
-            cid = normalize_champion_id(row.get(role.lower()) or "")
-            if cid:
-                role_counts[role][cid] = role_counts[role].get(cid, 0) + 1
-                role_wins[role][cid] = role_wins[role].get(cid, 0) + int(win)
-
-        for raw_b in (row.get("bans") or "").split("|"):
-            cid = normalize_champion_id(raw_b)
-            if cid:
-                ban_counts[cid] = ban_counts.get(cid, 0) + 1
-
-    n = len(rows)
-    comfort: Dict[str, Dict[str, float]] = {r: {} for r in ROLES}
-    for role in ROLES:
-        for cid, cnt in role_counts[role].items():
-            lb = wilson_lower_bound(role_wins[role].get(cid, 0), cnt)
-            comfort[role][cid] = round(min(0.97, 0.78 + 0.16 * lb + 0.025 * min(cnt, 4)), 3)
-
-    top_bans = [cid for cid, _ in sorted(ban_counts.items(), key=lambda kv: kv[1], reverse=True)[:5]]
-
-    return {
-        "id": team_id,
-        "name": team_name,
-        "tag": (team_name[:3] or "SCR").upper(),
-        "region": "Imported Scrim Block",
-        "playstyle": f"Parsed {n} scrims (Wilson 90% LB) · Grubs {int(round(grubs / n * 100))}% · Drake {int(round(dragons / n * 100))}%",
-        "roster": {r: r for r in ROLES},
-        "stats": {
-            "games_sampled": n,
-            "blue_winrate": round(blue_w / blue_g, 3) if blue_g else 0.5,
-            "red_winrate": round(red_w / red_g, 3) if red_g else 0.5,
-            "first_grubs_rate": round(grubs / n, 3),
-            "first_dragon_rate": round(dragons / n, 3),
-            "herald_rate": round(heralds / n, 3),
-            "first_tower_rate": round(towers / n, 3),
-            "gd15_avg": int(round(gd15_total / n)),
-            "g12_winrate": round((blue_w + red_w) / n, 3),
-            "g35_winrate": round((blue_w + red_w) / n, 3),
-            "avg_duration_min": round(dur_total / n, 1),
-        },
-        "priority_bans": top_bans,
-        "comfort": comfort,
-        "source_format": "coach_scrim_csv",
-    }
-
-
-def import_grid_series_json(json_text: str, target_team: Optional[str] = None) -> Dict:
-    """Native GRID Esports Series State API JSON parser (GraphQL seriesState schema).
-
-    Extracts BOTH team scouting profiles (Blue/Red WR, objectives, Wilson-filtered comfort pools,
-    draftActions bans) AND completed Bo5 GameRecords ready to hydrate the Fearless Lockout Vault.
-    """
-    payload = json.loads(json_text)
-    series = payload.get("data", {}).get("seriesState") or payload.get("seriesState") or payload
-    games = series.get("games") or []
-    if not games:
-        raise ValueError("GRID Series State JSON contains no 'games' array.")
-
-    team_buckets: Dict[str, Dict] = {}
-    completed_records: List[Dict] = []
-
-    for g_idx, g in enumerate(games, start=1):
-        seq_num = int(g.get("sequenceNumber") or g_idx)
-        teams = g.get("teams") or []
-        if len(teams) < 2:
-            continue
-        team_by_id = {str(t.get("id", "")): t for t in teams}
-        blue_t = next((t for t in teams if str(t.get("side", "")).lower() == "blue"), teams[0])
-        red_t = next((t for t in teams if t is not blue_t), teams[1])
-
-        b_bans: List[str] = []
-        r_bans: List[str] = []
-        b_picks: List[str] = []
-        r_picks: List[str] = []
-
-        for act in g.get("draftActions") or []:
-            atype = str(act.get("type", "")).lower()
-            ch_obj = act.get("character") or {}
-            cid = normalize_champion_id(ch_obj.get("name") or "")
-            if not cid:
-                continue
-            drafter_id = str((act.get("drafter") or {}).get("id", ""))
-            is_blue = drafter_id == str(blue_t.get("id", "")) or str(team_by_id.get(drafter_id, {}).get("side", "")).lower() == "blue"
-            if atype == "ban":
-                (b_bans if is_blue else r_bans).append(cid)
-            elif atype == "pick":
-                (b_picks if is_blue else r_picks).append(cid)
-
-        # Fallback to player character list if draftActions omits picks
-        if len(b_picks) < 5:
-            b_picks = [
-                cid
-                for p in (blue_t.get("players") or [])
-                if (cid := normalize_champion_id((p.get("character") or {}).get("name") or ""))
-            ][:5]
-        if len(r_picks) < 5:
-            r_picks = [
-                cid
-                for p in (red_t.get("players") or [])
-                if (cid := normalize_champion_id((p.get("character") or {}).get("name") or ""))
-            ][:5]
-
-        winner_side = "BLUE" if blue_t.get("won") else "RED"
-        if g.get("finished", True) and b_picks and r_picks:
-            completed_records.append(
-                {
-                    "game_number": seq_num,
-                    "blue_bans": b_bans[:5],
-                    "red_bans": r_bans[:5],
-                    "blue_picks": b_picks[:5],
-                    "red_picks": r_picks[:5],
-                    "winner": winner_side,
-                }
-            )
-
-        for t, opp, side_str, my_bans in ((blue_t, red_t, "BLUE", b_bans), (red_t, blue_t, "RED", r_bans)):
-            tname = (t.get("name") or "GRID Team").strip()
-            bk = team_buckets.setdefault(
-                tname,
-                {
-                    "games": 0,
-                    "blue_g": 0,
-                    "blue_w": 0,
-                    "red_g": 0,
-                    "red_w": 0,
-                    "grubs": 0,
-                    "drakes": 0,
-                    "heralds": 0,
-                    "towers": 0,
-                    "barons": 0,
-                    "gd_vals": [],
-                    "role_counts": {r: {} for r in ROLES},
-                    "role_wins": {r: {} for r in ROLES},
-                    "roster": {r: r for r in ROLES},
-                    "bans": {},
-                },
-            )
-            won = bool(t.get("won"))
-            bk["games"] += 1
-            if side_str == "BLUE":
-                bk["blue_g"] += 1
-                bk["blue_w"] += int(won)
-            else:
-                bk["red_g"] += 1
-                bk["red_w"] += int(won)
-
-            objs = t.get("objectives") or []
-            obj_types = {str(o.get("type", "")).lower() for o in objs}
-            bk["grubs"] += int("voidgrub" in obj_types or "void_grubs" in obj_types or "voidgrubs" in obj_types)
-            bk["drakes"] += int("dragon" in obj_types or "drake" in obj_types)
-            bk["heralds"] += int("herald" in obj_types or "riftherald" in obj_types)
-            bk["towers"] += int("tower" in obj_types or "turret" in obj_types)
-            bk["barons"] += int("baron" in obj_types)
-            nw = float(t.get("netWorth") or 0)
-            onw = float(opp.get("netWorth") or 0)
-            if nw > 0 and onw > 0:
-                bk["gd_vals"].append(round((nw - onw) * 0.32))
-
-            for b_cid in my_bans:
-                bk["bans"][b_cid] = bk["bans"].get(b_cid, 0) + 1
-
-            for p_idx, pl in enumerate((t.get("players") or [])[:5]):
-                role = ROLES[p_idx]
-                nick = (pl.get("nickname") or "").strip()
-                if nick:
-                    bk["roster"][role] = nick
-                cid = normalize_champion_id((pl.get("character") or {}).get("name") or "")
-                if cid:
-                    bk["role_counts"][role][cid] = bk["role_counts"][role].get(cid, 0) + 1
-                    bk["role_wins"][role][cid] = bk["role_wins"][role].get(cid, 0) + int(won)
-
-    profiles: Dict[str, Dict] = {}
-    for tname, bk in team_buckets.items():
-        n = max(1, bk["games"])
-        # Merge live GRID series picks onto the matching team's season baseline pool so
-        # hydrating 2 completed Bo5 games reflects realistic remaining Game 3-5 pool depth.
-        t_low = tname.lower()
-        base_profile = (
-            TEAM_PROFILES["cloud9"]
-            if "cloud9" in t_low or "c9" in t_low
-            else (TEAM_PROFILES["lta_rival"] if "fly" in t_low or "liquid" in t_low else TEAM_PROFILES["lck_macro"])
-        )
-        comfort: Dict[str, Dict[str, float]] = {
-            r: dict(base_profile.get("comfort", {}).get(r, {})) for r in ROLES
-        }
-        for role in ROLES:
-            for cid, cnt in bk["role_counts"][role].items():
-                lb = wilson_lower_bound(bk["role_wins"][role].get(cid, 0), cnt)
-                series_score = round(min(0.97, 0.80 + 0.14 * lb + 0.025 * min(cnt, 4)), 3)
-                comfort[role][cid] = max(comfort[role].get(cid, 0.0), series_score)
-        top_bans = [cid for cid, _ in sorted(bk["bans"].items(), key=lambda kv: kv[1], reverse=True)[:5]]
-        slug = "grid_" + "".join(ch for ch in tname.lower() if ch.isalnum())[:20]
-        gd_avg = int(round(sum(bk["gd_vals"]) / len(bk["gd_vals"]))) if bk["gd_vals"] else 0
-        profiles[tname] = {
-            "id": slug or "grid_team",
-            "name": f"{tname} (GRID Feed)",
-            "tag": tname[:3].upper(),
-            "region": "GRID Series State API",
-            "playstyle": f"GRID Bo5 Feed ({n}G) · Baron {int(round(bk['barons']/n*100))}% · Grubs {int(round(bk['grubs']/n*100))}% · Est GD@15 {gd_avg:+d}g",
-            "roster": bk["roster"],
-            "stats": {
-                "games_sampled": n,
-                "blue_winrate": round(bk["blue_w"] / bk["blue_g"], 3) if bk["blue_g"] else 0.5,
-                "red_winrate": round(bk["red_w"] / bk["red_g"], 3) if bk["red_g"] else 0.5,
-                "first_grubs_rate": round(bk["grubs"] / n, 3),
-                "first_dragon_rate": round(bk["drakes"] / n, 3),
-                "herald_rate": round(bk["heralds"] / n, 3),
-                "first_tower_rate": round(bk["towers"] / n, 3),
-                "baron_rate": round(bk["barons"] / n, 3),
-                "gd15_avg": gd_avg,
-                "g12_winrate": round((bk["blue_w"] + bk["red_w"]) / n, 3),
-                "g35_winrate": round((bk["blue_w"] + bk["red_w"]) / n, 3),
-                "avg_duration_min": 31.4,
-            },
-            "priority_bans": top_bans,
-            "comfort": comfort,
-            "source_format": "grid_series_state_json",
-        }
-
-    team_names = list(profiles.keys())
-    primary_name = target_team.strip() if (target_team and target_team.strip() in profiles) else team_names[0]
-    opp_name = next((tn for tn in team_names if tn != primary_name), primary_name)
-    return {
-        "series_id": str(series.get("id") or "grid-bo5-series"),
-        "primary_profile": profiles[primary_name],
-        "opponent_profile": profiles[opp_name],
-        "profiles": profiles,
-        "completed_games": completed_records,
-        "locked_champion_count": len({cid for g in completed_records for cid in (g["blue_picks"] + g["red_picks"])}),
-    }
-
-
-def generate_coach_brief_markdown(state: SeriesState) -> str:
-    snap = state.to_dict()
-    a = snap["analysis"]
-    bp = a["blue_profile"]
-    rp = a["red_profile"]
-    lines = [
-        f"# FEARLESS DESK — Bo5 Coach Stage Binder (Game {state.current_game})",
-        "",
-        f"- **Format**: `{state.mode}` · **Stage Callout**: {a['stage_callout']['headline']}",
-        f"- **Blue Side**: **{bp['name']}** (`Blue WR {int(bp['stats']['blue_winrate']*100)}%` · `GD@15 {bp['stats'].get('gd15_avg', 0):+d}` · `Grubs {int(bp['stats']['first_grubs_rate']*100)}%`)",
-        f"- **Red Side**: **{rp['name']}** (`Red WR {int(rp['stats']['red_winrate']*100)}%` · `GD@15 {rp['stats'].get('gd15_avg', 0):+d}` · `Drake {int(rp['stats']['first_dragon_rate']*100)}%`)",
-        f"- **Live Win Probability**: Blue **`{a['blue_win_prob']*100:.1f}%`** vs Red **`{a['red_win_prob']*100:.1f}%`** (`Matchup EV {a['matchup_ev']:+.3f}`)",
-        "",
-        "## 1. Current Game Board",
-        f"- **Blue Bans**: {', '.join(CHAMPION_BY_ID[c].name for c in state.blue_bans) or 'None'}",
-        f"- **Red Bans**: {', '.join(CHAMPION_BY_ID[c].name for c in state.red_bans) or 'None'}",
-        f"- **Blue Picks**: {', '.join(CHAMPION_BY_ID[c].name for c in state.blue_picks) or 'None'}",
-        f"- **Red Picks**: {', '.join(CHAMPION_BY_ID[c].name for c in state.red_picks) or 'None'}",
-        "",
-        "## 2. Bo5 Fearless Lockout Vault",
-        f"- **Globally Locked Champions**: `{len(snap['fearless_locked']['BLUE'])}`",
-    ]
-    if snap["fearless_locked"]["BLUE"]:
-        by_game: Dict[int, List[str]] = {}
-        for cid, gn in snap["fearless_locked"]["BLUE"].items():
-            by_game.setdefault(gn, []).append(CHAMPION_BY_ID[cid].name)
-        for gn in sorted(by_game):
-            lines.append(f"  - **Game {gn}**: {', '.join(by_game[gn])}")
-
-    lines.extend(["", "## 3. Top-5 Expectimax Recommendations"])
-    if a["recommendations"]:
-        for idx, rec in enumerate(a["recommendations"], 1):
-            lines.append(f"{idx}. **{rec['name']}** (`{rec['score']:+.3f}`, `{'/'.join(rec['roles'])}`) — {rec['reason']}")
-    else:
-        lines.append("- Game draft complete (20/20).")
-
-    lines.extend(["", "## 4. Open-Role Fearless Pinch Watch & Side Selection"])
-    sa = a.get("side_advisor", {})
-    if sa:
-        lines.append(f"- **Game {sa.get('target_game')} Side Selection**: Recommend **{sa.get('recommended_side')} SIDE** (`{sa.get('confidence_pct')}%` confidence) — {sa.get('rationale')}")
-    for side in ("BLUE", "RED"):
-        risky = [p for p in a["pinch_alerts"][side] if p["severity"] in ("CRITICAL", "WARNING")]
-        if risky:
-            lines.append(
-                f"- **{side}**: "
-                + ", ".join(f"{p['role']} ({p['player']}: {p['severity']}, {p['remaining_stage_count']} Stage left)" for p in risky)
-            )
-        else:
-            lines.append(f"- **{side}**: Healthy Stage-proven pool depth across all open roles.")
-
-    return "\n".join(lines) + "\n"
+__all__ = [
+    "DRAFT_SEQUENCE",
+    "GameRecord",
+    "SavedBranch",
+    "SeriesState",
+    "analyze_draft",
+    "build_stage_callout",
+    "compute_active_edges",
+    "compute_comp_metrics",
+    "compute_matchup_ev",
+    "compute_pinch_alerts",
+    "compute_side_selection_advisor",
+    "compute_wp_timeline",
+    "evaluate_board_blue_winprob",
+    "fetch_live_grid_series",
+    "generate_coach_brief_markdown",
+    "import_grid_series_json",
+    "import_scrim_csv",
+    "predict_enemy_phase2_bans",
+    "recommend_actions",
+    "solve_role_assignment",
+    "wilson_lower_bound",
+]

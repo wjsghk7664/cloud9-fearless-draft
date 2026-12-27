@@ -14,10 +14,10 @@
   <header class="masthead">
     <div class="mast-left">
       <div class="wordmark">
-        <span class="wordmark-tag">02 // C9 × JB</span>
+        <span class="wordmark-tag">C9 × JB</span>
         <div class="wordmark-stack">
           <h1>Fearless <em>Desk</em></h1>
-          <span class="edition-line">EDITORIAL MONOLITH · BO5 DRAFT BROADSHEET</span>
+          <span class="edition-line" id="datasetProvenance">2026 PRO CORPUS · 10,002 MATCHES · 160 CHAMPS · 24 TEAMS</span>
         </div>
       </div>
       <div class="series-ribbon" id="seriesStrip" aria-label="Bo5 Series Progress"></div>
@@ -221,23 +221,28 @@
 
         <div class="sheet-card">
           <div class="block-head">
-            <span class="micro-lbl">SPREADSHEET KILLER · GRID SERIES JSON, ORACLE'S ELIXIR &amp; SCRIM CSV</span>
+            <span class="micro-lbl">LIVE GRID GRAPHQL · SERIES JSON · ORACLE'S ELIXIR &amp; SCRIM CSV</span>
             <span class="micro-lbl mono-muted">AUTO-DETECT SCHEMA</span>
           </div>
-          <p class="help-line">Paste official <strong>GRID Esports Series State JSON</strong> (hydrates completed Bo5 games directly into the Fearless Vault!), <strong>Oracle's Elixir 2025/2026 match CSV</strong>, or Coach Scrim CSV. Comfort scores apply <strong>Wilson 90% Lower Bound</strong>.</p>
+          <p class="help-line">Pull a live match directly from <strong>GRID Esports GraphQL</strong>, load the authentic <strong>2026-05-23 LCS Bo5 (Cloud9 vs FlyQuest)</strong> GRID payload, or ingest <strong>Oracle's Elixir 2026</strong> / Coach Scrim CSV. Player comfort applies a <strong>Wilson 90% Lower Bound</strong>.</p>
+          <div class="grid-live-bar">
+            <input id="gridSeriesId" type="text" placeholder="Live GRID Series ID (e.g. 2629390)" autocomplete="off" />
+            <input id="gridApiKey" type="password" placeholder="GRID x-api-key (header-only, never saved)" autocomplete="off" />
+            <button id="btnPullGridLive" class="btn">Fetch Live GRID</button>
+          </div>
           <div class="import-controls">
-            <input id="csvTeamName" type="text" value="Cloud9 Kia" placeholder="Team Name (matches GRID / OE team name)" />
+            <input id="csvTeamName" type="text" value="Cloud9" placeholder="Team Name (matches GRID / OE team)" />
             <select id="csvSide">
               <option value="BLUE">Assign → Blue Side</option>
               <option value="RED">Assign → Red Side</option>
             </select>
-            <button id="btnLoadGrid" class="btn">Load GRID Bo5 JSON</button>
+            <button id="btnLoadGrid" class="btn">Load 2026 C9 vs FLY GRID</button>
             <button id="btnLoadOE" class="btn">Load Oracle's Elixir CSV</button>
             <button id="btnLoadScrim" class="btn">Load Scrim CSV</button>
             <button id="btnImportGrid" class="btn btn-primary">Hydrate GRID Bo5 → Vault</button>
             <button id="btnImportCsv" class="btn">Ingest CSV</button>
           </div>
-          <textarea id="csvInput" rows="11" spellcheck="false"></textarea>
+          <textarea id="csvInput" rows="10" spellcheck="false"></textarea>
           <div id="csvStatus" class="status-line"></div>
         </div>
       </div>

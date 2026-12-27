@@ -1,8 +1,5 @@
 /* ============================================================================
-   FEARLESS DESK — ROOFLINE ATELIER SKIN 02: EDITORIAL MONOLITH
-   Swiss Print × The Athletic × Financial Broadsheet
-   OKLCH Archival Cotton Paper (Light) + Evening Broadsheet Obsidian (Dark)
-   Zero neon glows, zero rounded card soup, 2px top ink rules, tabular numerals.
+   Fearless Desk — Editorial Broadsheet Stylesheet (Paper / Stage Dark)
    ============================================================================ */
 
 :root {
@@ -435,7 +432,7 @@ kbd {
 .wp-dot:hover { r: 4.5; }
 
 /* ============================================================================
-   3-COLUMN BROADSHEET DRAFT ROOM (HAIRLINE STRUCTURE, ZERO BOX SOUP)
+   3-COLUMN BROADSHEET DRAFT ROOM
    ============================================================================ */
 .draft-layout { display: grid; grid-template-columns: 280px 1fr 280px; gap: 20px; align-items: start; }
 .side-rail {
@@ -805,6 +802,15 @@ kbd {
 .macro-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .macro-track { height: 6px; background: var(--hairline); overflow: hidden; }
 
+.grid-live-bar {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr auto;
+  gap: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+}
 .import-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 #csvInput { width: 100%; font-size: 11px; line-height: 1.48; }
 .status-line { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--emerald); }

@@ -1,25 +1,10 @@
-# Dependencies & builds
-node_modules/
-dist/
-build/
-
-# Python caches
 __pycache__/
 *.py[cod]
-*$py.class
-.pytest_cache/
 .venv/
-venv/
-
-# Secrets & environment
-.env
-.env.*
-!.env.example
-
-# OS & editor local state (keep shared .idea/runConfigurations, .idea/httpRequests, .junie)
+dist/
+build/
+*.egg-info/
 .idea/workspace.xml
 .idea/shelf/
-.idea/usage.statistics.xml
+.idea/tasks.xml
 .DS_Store
-Thumbs.db
-*.log
