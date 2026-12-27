@@ -2,8 +2,11 @@
 
 # FEARLESS DESK
 
-**League of Legends 競技 Bo5 ハードフィアレスドラフト解析・マクロスoutingワークベンチ**  
-**Cloud9 × JetBrains: Sky's The Limit Hackathon**（*LoL マクロスouting・ドラフト管理* + *Best AI-Powered Workflow Story*）向けプロダクトです。
+**League of Legends 競技 Bo5 ハードフィアレスドラフト解析・マクロスカウティングワークベンチ**  
+**Cloud9 × JetBrains: Sky's The Limit Hackathon**（*LoL マクロスカウティング・ドラフト管理* + *Best AI-Powered Workflow Story*）向けプロダクトです。
+
+- **ライブデモ（HTTPS）**: https://fearless-desk.onrender.com
+- **GitHub リポジトリ**: https://github.com/wjsghk7664/cloud9-fearless-draft
 
 > 外部ランタイム依存ゼロ（純粋な Python 3.12 標準ライブラリ）。**2026年プロ実戦 `10,002` 試合**（`160` チャンピオン、`24` ティア1ロスター、`216` 実証カウンター、`180` 実証シナジー）とリアルタイム **GRID Esports GraphQL** クライアントを統合しています。
 

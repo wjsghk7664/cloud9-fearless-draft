@@ -5,6 +5,9 @@ English | [한국어](README.ko.md) | [简体中文](README.zh-CN.md) | [日本�
 **Competitive League of Legends Bo5 Hard Fearless Draft Solver & Macro Scouting Workbench**  
 Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon** (*LoL Macro Scouting & Draft Management* + *Best AI-Powered Workflow Story*).
 
+- **Live Demo (HTTPS)**: https://fearless-desk.onrender.com
+- **Repository**: https://github.com/wjsghk7664/cloud9-fearless-draft
+
 > Zero external runtime dependencies (pure Python 3.12 standard library). Grounded in **10,002 real 2026 pro LoL matches** (`160` champions, `24` Tier-1 teams, `216` empirical lane counters, `180` empirical teammate synergies) with live **GRID Esports GraphQL** support.
 
 ---

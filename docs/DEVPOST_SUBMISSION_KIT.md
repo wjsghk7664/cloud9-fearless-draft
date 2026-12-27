@@ -3,7 +3,9 @@
 > **Target Event**: Cloud9 × JetBrains: Sky's The Limit Hackathon  
 > **Prize Pool**: `$25,000` cash (`$6,000` × 3 category winners, `$2,000` × 3 runners-up, `$1,000` Best AI-Powered Workflow Story)  
 > **Deadline**: `2027-01-13 04:00 KST` (Jan 12, 2027 11:00 AM PT)  
-> **Target Categories**: *League of Legends Macro Scouting & Draft Management* + *Bonus Track: Best AI-Powered Workflow Story*
+> **Target Categories**: *League of Legends Macro Scouting & Draft Management* + *Bonus Track: Best AI-Powered Workflow Story*  
+> **Live Demo URL**: https://fearless-desk.onrender.com  
+> **Public Repository**: https://github.com/wjsghk7664/cloud9-fearless-draft
 
 ---
 

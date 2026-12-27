@@ -5,6 +5,9 @@
 **英雄联盟职业 Bo5 全局 BP（Hard Fearless Draft）求解器与宏观侦察工作台**  
 为 **Cloud9 × JetBrains: Sky's The Limit Hackathon**（*LoL 宏观侦察与 BP 管理* + *Best AI-Powered Workflow Story*）打造。
 
+- **在线演示（HTTPS）**：https://fearless-desk.onrender.com
+- **GitHub 仓库**：https://github.com/wjsghk7664/cloud9-fearless-draft
+
 > 零外部运行时依赖（纯 Python 3.12 标准库）。基于 **10,002 场 2026 真实职业赛事数据**（`160` 位英雄、`24` 支一级联赛战队、`216` 条实证对位克制、`180` 条实证组合协同），支持实时 **GRID Esports GraphQL** 拉取。
 
 ---

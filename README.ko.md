@@ -5,6 +5,9 @@
 **리그 오브 레전드 프로 Bo5 하드 피어리스 드래프트 솔버 & 매크로 스카우팅 워크벤치**  
 **Cloud9 × JetBrains: Sky's The Limit Hackathon** (*LoL 매크로 스카우팅 & 드래프트 관리* + *Best AI-Powered Workflow Story*) 출품작입니다.
 
+- **라이브 데모 (HTTPS)**: https://fearless-desk.onrender.com
+- **GitHub 저장소**: https://github.com/wjsghk7664/cloud9-fearless-draft
+
 > 외부 런타임 패키지 의존성 0개(순수 Python 3.12 표준 라이브러리). **실제 2026년 프로 경기 `10,002`게임**(`160`개 챔피언, `24`개 티어1 로스터, `216`개 실증 카운터, `180`개 실증 시너지)과 실시간 **GRID Esports GraphQL** 클라이언트를 결합했습니다.
 
 ---
