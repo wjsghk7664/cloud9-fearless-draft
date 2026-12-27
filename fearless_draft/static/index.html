@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en" data-sig="editorial" data-mode="light" data-theme="paper">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FEARLESS DESK — Pro LoL Bo5 Draft &amp; Macro Scouting Broadsheet</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="mast-left">
+      <div class="wordmark">
+        <span class="wordmark-tag">02 // C9 × JB</span>
+        <div class="wordmark-stack">
+          <h1>Fearless <em>Desk</em></h1>
+          <span class="edition-line">EDITORIAL MONOLITH · BO5 DRAFT BROADSHEET</span>
+        </div>
+      </div>
+      <div class="series-ribbon" id="seriesStrip" aria-label="Bo5 Series Progress"></div>
+      <div class="clock-box" id="clockBox" title="Toggle 30-second Pro Stage Draft Clock">
+        <span class="micro-lbl">CLOCK</span>
+        <span class="clock-val" id="clockDisplay">30s</span>
+        <button id="btnClockToggle" class="btn-tiny">START</button>
+      </div>
+    </div>
+
+    <div class="mast-right">
+      <select id="modeSelect" class="ctrl-select" aria-label="Series Rule">
+        <option value="hard_fearless">Hard Fearless (Bo5 Global)</option>
+        <option value="soft_fearless">Soft Fearless (Team Only)</option>
+        <option value="standard">Standard Draft</option>
+      </select>
+      <button id="btnSwapSides" class="btn" title="Swap Blue and Red Side Selection">Swap Sides</button>
+      <button id="btnAutoStep" class="btn btn-primary" title="Execute #1 Expectimax Recommendation">Step AI</button>
+      <button id="btnAutoGame" class="btn">Sim Game</button>
+      <button id="btnUndo" class="btn" title="Undo last turn (Ctrl+Z)">Undo</button>
+      <button id="btnSaveBranch" class="btn" title="Save current draft state to Fearless Tree">Fork Branch</button>
+      <button id="btnReset" class="btn btn-danger-outline">Reset</button>
+      <button id="btnShareLink" class="btn" title="Copy shareable Bo5 draft link for staff sync">Share Link</button>
+      <button id="btnExport" class="btn">Coach Binder</button>
+      <button id="btnTheme" class="btn" title="Switch Archival Paper / Evening Broadsheet Dark">Stage Dark</button>
+    </div>
+  </header>
+
+  <nav class="subnav">
+    <div class="nav-tabs">
+      <button class="nav-tab active" data-tab="draft"><span class="tab-num">01</span> Stage Draft Room</button>
+      <button class="nav-tab" data-tab="vault"><span class="tab-num">02</span> Pool Burn-Down &amp; Fearless Tree <span class="count-tag" id="vaultCountBadge">0</span></button>
+      <button class="nav-tab" data-tab="scouting"><span class="tab-num">03</span> Macro Scouting · GRID JSON &amp; Oracle's Elixir</button>
+    </div>
+    <div class="kb-hints">
+      <span><kbd>/</kbd> Search</span>
+      <span><kbd>1</kbd>–<kbd>5</kbd> Pick Rec</span>
+      <span><kbd>Ctrl+Z</kbd> Undo</span>
+      <button id="btnCmdOpen" class="cmd-trigger" title="Open Coach Command Palette">CMD <kbd>⌘K</kbd></button>
+    </div>
+  </nav>
+
+  <!-- ANALYST STAGE CALLOUT -->
+  <div id="calloutStrip" class="callout-strip sev-TACTICAL">
+    <span class="callout-tag" id="calloutTag">G1 · BB1</span>
+    <span class="callout-text" id="calloutText">Initializing Fearless Desk...</span>
+    <span class="callout-ev" id="calloutEv">EV +0.000</span>
+  </div>
+
+  <!-- INLINE NON-BLOCKING TOAST -->
+  <div id="toastStrip" class="toast-strip hidden" role="status" aria-live="polite"></div>
+
+  <!-- GAME COMPLETE LOCK BAR -->
+  <div id="lockGameBar" class="lock-bar hidden">
+    <span><strong>GAME <span id="lockGameNum">1</span> COMPLETE (20/20)</strong> — Record winner to lock all 10 picked champions into the Bo5 Fearless Vault:</span>
+    <div class="lock-actions">
+      <button id="btnLockBlue" class="btn btn-blue">Blue Won → Advance Game</button>
+      <button id="btnLockRed" class="btn btn-red">Red Won → Advance Game</button>
+    </div>
+  </div>
+
+  <main class="workspace">
+    <!-- TAB 1: STAGE DRAFT ROOM -->
+    <section id="tab-draft" class="tab-panel active">
+      <!-- MATCHUP HEADER & WIN PROBABILITY -->
+      <div class="matchup-bar">
+        <div class="side-head blue">
+          <span class="side-code blue">BLUE</span>
+          <select id="blueTeamSelect" class="team-select"></select>
+          <span class="wp-readout blue" id="blueWpText">50.0%</span>
+        </div>
+
+        <div class="meter-center">
+          <div class="meter-meta">
+            <span id="turnSlotLabel" class="mono-strong">STEP 01/20 · BB1</span>
+            <span id="seriesScoreLabel" class="mono-muted">SERIES 0 — 0</span>
+          </div>
+          <div class="meter-track">
+            <div id="blueWpFill" class="meter-blue" style="width: 50%"></div>
+            <div class="meter-midline"></div>
+          </div>
+          <div id="wpSwingWrap" class="wp-swing-wrap" aria-label="Draft Win Probability Swing Curve"></div>
+        </div>
+
+        <div class="side-head red">
+          <span class="wp-readout red" id="redWpText">50.0%</span>
+          <select id="redTeamSelect" class="team-select"></select>
+          <span class="side-code red">RED</span>
+        </div>
+      </div>
+
+      <!-- 3-COLUMN TACTICAL GRID -->
+      <div class="draft-layout">
+        <!-- BLUE SIDE COLUMN -->
+        <aside class="side-rail blue-rail">
+          <div class="rail-block">
+            <div class="block-head"><span class="micro-lbl">BLUE BANS · P1 / P2</span><span class="micro-lbl">BB1–BB5</span></div>
+            <div id="blueBans" class="ban-strip"></div>
+          </div>
+          <div class="rail-block">
+            <div class="block-head"><span class="micro-lbl">BLUE ROSTER LOCKS</span><span class="micro-lbl">B1–B5</span></div>
+            <div id="bluePicks" class="pick-stack"></div>
+          </div>
+          <div class="rail-block comp-panel" id="blueCompBox"></div>
+        </aside>
+
+        <!-- CENTER DECISION ENGINE & POOL -->
+        <section class="center-deck">
+          <div class="deck-block deck-focal">
+            <div class="block-head">
+              <span class="micro-lbl">EXPECTIMAX TOP-5 · 2-PLY MINIMAX + FEARLESS PINCH</span>
+              <span class="micro-lbl mono-muted" id="recActionMeta">CLICK OR PRESS 1–5</span>
+            </div>
+            <div id="recList" class="rec-strip"></div>
+            <div id="activeEdgesStrip" class="edges-strip"></div>
+            <div id="threatStrip" class="threat-strip"></div>
+          </div>
+
+          <div class="deck-block pool-block">
+            <div class="pool-head">
+              <input id="searchInput" class="search-box" type="text" placeholder="Filter champion by name or code (press / )..." autocomplete="off" />
+              <div id="roleFilters" class="filter-bar">
+                <button class="fbtn active" data-role="ALL">ALL</button>
+                <button class="fbtn" data-role="TOP">TOP</button>
+                <button class="fbtn" data-role="JGL">JGL</button>
+                <button class="fbtn" data-role="MID">MID</button>
+                <button class="fbtn" data-role="BOT">BOT</button>
+                <button class="fbtn" data-role="SUP">SUP</button>
+                <button class="fbtn" data-role="FLEX">FLEX</button>
+              </div>
+            </div>
+            <div id="champGrid" class="champ-matrix"></div>
+          </div>
+        </section>
+
+        <!-- RED SIDE COLUMN -->
+        <aside class="side-rail red-rail">
+          <div class="rail-block">
+            <div class="block-head"><span class="micro-lbl">RED BANS · P1 / P2</span><span class="micro-lbl">RB1–RB5</span></div>
+            <div id="redBans" class="ban-strip"></div>
+          </div>
+          <div class="rail-block">
+            <div class="block-head"><span class="micro-lbl">RED ROSTER LOCKS</span><span class="micro-lbl">R1–R5</span></div>
+            <div id="redPicks" class="pick-stack"></div>
+          </div>
+          <div class="rail-block comp-panel" id="redCompBox"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 2: POOL BURN-DOWN & FEARLESS TREE -->
+    <section id="tab-vault" class="tab-panel">
+      <div class="split-2">
+        <div class="sheet-card">
+          <div class="block-head">
+            <span class="micro-lbl">BO5 PLAYER POOL BURN-DOWN · STAGE / SCRIM / EMERGENCY</span>
+            <span class="micro-lbl mono-muted">STRIKETHROUGH = FEARLESS LOCKED</span>
+          </div>
+          <div id="pinchMatrix" class="burn-grid"></div>
+        </div>
+
+        <div class="stack-col">
+          <div class="sheet-card" id="sideAdvisorCard">
+            <div class="block-head">
+              <span class="micro-lbl">BO5 SIDE SELECTION ADVISOR (BLUE B1 vs RED R5)</span>
+              <span class="micro-lbl mono-muted" id="sideAdvMeta">—</span>
+            </div>
+            <div id="sideAdvisorBody"></div>
+          </div>
+
+          <div class="sheet-card">
+            <div class="block-head">
+              <span class="micro-lbl">PRE-SERIES FEARLESS TREE (WHAT-IF BRANCHES)</span>
+              <button id="btnQuickBranch" class="btn-tiny">+ SAVE SNAPSHOT</button>
+            </div>
+            <p class="help-line">Save branching draft prep states (e.g., <em>"If Enemy B1 Skarner"</em> vs <em>"If Enemy B1 Aurora"</em>) and switch cleanly without losing your series.</p>
+            <div id="branchList" class="branch-list"></div>
+          </div>
+
+          <div class="sheet-card">
+            <div class="block-head">
+              <span class="micro-lbl">GLOBAL LOCKOUT VAULT (COMPLETED BO5 GAMES)</span>
+              <span class="micro-lbl mono-muted" id="vaultTotalLbl">0 LOCKED</span>
+            </div>
+            <div id="vaultList" class="vault-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MACRO SCOUTING & ORACLE'S ELIXIR CSV -->
+    <section id="tab-scouting" class="tab-panel">
+      <div class="split-2">
+        <div class="sheet-card">
+          <div class="block-head">
+            <span class="micro-lbl">HEAD-TO-HEAD MACRO &amp; SERIES DECAY TELEMETRY</span>
+            <span class="micro-lbl mono-muted">BLUE vs RED</span>
+          </div>
+          <div id="macroTelemetry"></div>
+        </div>
+
+        <div class="sheet-card">
+          <div class="block-head">
+            <span class="micro-lbl">SPREADSHEET KILLER · GRID SERIES JSON, ORACLE'S ELIXIR &amp; SCRIM CSV</span>
+            <span class="micro-lbl mono-muted">AUTO-DETECT SCHEMA</span>
+          </div>
+          <p class="help-line">Paste official <strong>GRID Esports Series State JSON</strong> (hydrates completed Bo5 games directly into the Fearless Vault!), <strong>Oracle's Elixir 2025/2026 match CSV</strong>, or Coach Scrim CSV. Comfort scores apply <strong>Wilson 90% Lower Bound</strong>.</p>
+          <div class="import-controls">
+            <input id="csvTeamName" type="text" value="Cloud9 Kia" placeholder="Team Name (matches GRID / OE team name)" />
+            <select id="csvSide">
+              <option value="BLUE">Assign → Blue Side</option>
+              <option value="RED">Assign → Red Side</option>
+            </select>
+            <button id="btnLoadGrid" class="btn">Load GRID Bo5 JSON</button>
+            <button id="btnLoadOE" class="btn">Load Oracle's Elixir CSV</button>
+            <button id="btnLoadScrim" class="btn">Load Scrim CSV</button>
+            <button id="btnImportGrid" class="btn btn-primary">Hydrate GRID Bo5 → Vault</button>
+            <button id="btnImportCsv" class="btn">Ingest CSV</button>
+          </div>
+          <textarea id="csvInput" rows="11" spellcheck="false"></textarea>
+          <div id="csvStatus" class="status-line"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- PRINTABLE COACH BINDER MODAL -->
+  <div id="briefModal" class="modal hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <span class="micro-lbl">BETWEEN-GAME CLIPBOARD SHEET</span>
+          <h2 class="modal-serif-title">Bo5 Stage Coach Binder</h2>
+        </div>
+        <div class="modal-actions">
+          <button id="btnPrintBrief" class="btn">Print / PDF</button>
+          <button id="btnCopyBrief" class="btn btn-primary">Copy Markdown</button>
+          <button id="btnCloseBrief" class="btn">Close</button>
+        </div>
+      </div>
+      <pre id="briefContent"></pre>
+    </div>
+  </div>
+
+  <!-- ⌘K COACH COMMAND PALETTE -->
+  <div id="cmdBackdrop" class="cmd-backdrop hidden" aria-hidden="true">
+    <div class="cmd-dialog" role="dialog" aria-label="Coach Command Palette">
+      <div class="cmd-input-wrap">
+        <span class="micro-lbl" style="color:var(--accent);">CMD</span>
+        <input id="cmdInput" class="cmd-input" type="text" placeholder="Type champion name to act, or command (Step AI, Swap, Dark, Vault)..." autocomplete="off" />
+        <kbd>ESC</kbd>
+      </div>
+      <div id="cmdList" class="cmd-list"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+### FEARLESS DESK v4 — JetBrains Native HTTP Client Collection
+### Open in PyCharm Pro / IntelliJ IDEA Ultimate and click the green gutter icon to execute.
+
+@host = http://127.0.0.1:8787
+
+### 1. Bootstrap Roster, Teams & Live Bo5 State
+GET {{host}}/api/bootstrap
+Accept: application/json
+
+### 2. Hydrate Official 2-Game GRID Series State JSON -> Jump to Game 3 (20 Fearless Locks)
+POST {{host}}/api/import_grid
+Content-Type: application/json
+
+{
+  "team_name": "Cloud9 Kia",
+  "hydrate_vault": true,
+  "json_text": "{\"data\":{\"seriesState\":{\"id\":\"grid-lta-2026-bo5-c9-fly\",\"games\":[{\"sequenceNumber\":1,\"finished\":true,\"teams\":[{\"id\":\"c9\",\"name\":\"Cloud9 Kia\",\"side\":\"blue\",\"won\":true,\"netWorth\":62400,\"objectives\":[{\"type\":\"voidgrub\"},{\"type\":\"baron\"}],\"players\":[{\"nickname\":\"Thanatos\",\"character\":{\"name\":\"Rumble\"}},{\"nickname\":\"Blaber\",\"character\":{\"name\":\"Xin Zhao\"}},{\"nickname\":\"Loki\",\"character\":{\"name\":\"Ahri\"}},{\"nickname\":\"Zven\",\"character\":{\"name\":\"Kai'Sa\"}},{\"nickname\":\"Vulcan\",\"character\":{\"name\":\"Rell\"}}]},{\"id\":\"fly\",\"name\":\"FlyQuest\",\"side\":\"red\",\"won\":false,\"netWorth\":55200,\"objectives\":[{\"type\":\"dragon\"}],\"players\":[{\"nickname\":\"Bwipo\",\"character\":{\"name\":\"K'Sante\"}},{\"nickname\":\"Inspired\",\"character\":{\"name\":\"Sejuani\"}},{\"nickname\":\"Quad\",\"character\":{\"name\":\"Orianna\"}},{\"nickname\":\"Massu\",\"character\":{\"name\":\"Varus\"}},{\"nickname\":\"Busio\",\"character\":{\"name\":\"Alistar\"}}]}]}]}}}"
+}
+
+### 3. Execute #1 Expectimax Recommendation Step
+POST {{host}}/api/auto_step
+Content-Type: application/json
+
+{}
+
+### 4. Auto-Complete Current Game Draft (20/20 Turns)
+POST {{host}}/api/auto_complete
+Content-Type: application/json
+
+{}
+
+### 5. Export Printable Bo5 Stage Coach Binder (Markdown)
+GET {{host}}/api/export/brief
+Accept: text/markdown
